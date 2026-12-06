@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>Работа над ошибками · ЕГЭ по русскому языку</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="./data.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="./"><span>Русский язык</span><span class="brand-separator" aria-hidden="true">/</span><span class="brand-subtitle">ЕГЭ</span></a>
+      <button class="import-button" id="import-button" type="button">Добавить набор</button>
+      <input id="import-file" type="file" accept=".json,application/json" hidden>
+    </div>
+  </header>
+
+  <main class="main-content">
+    <header class="page-heading">
+      <div>
+        <p class="page-label">Личный тренажёр</p>
+        <h1>Работа над ошибками</h1>
+      </div>
+      <p class="total-label" id="total-label"></p>
+    </header>
+
+    <div class="dashboard">
+      <aside class="left-column" aria-label="Выбор темы">
+        <div class="section-head">
+          <label for="topic-select">Темы</label>
+          <span>Решено</span>
+        </div>
+        <select id="topic-select" class="topic-select" aria-label="Выбрать тему"></select>
+        <div class="topic-list" id="topic-list" aria-label="Темы"></div>
+        <p class="upload-hint">Новые ошибки можно добавить подготовленным JSON-набором.</p>
+      </aside>
+
+      <div class="right-column">
+        <section class="practice-card" aria-labelledby="card-title">
+          <div class="practice-top">
+            <div>
+              <p class="card-eyebrow" id="card-eyebrow">Практика</p>
+              <h2 id="card-title">Все темы</h2>
+            </div>
+            <span class="counter" id="counter"></span>
+          </div>
+          <div id="exercise" class="exercise" aria-live="polite"></div>
+        </section>
+
+        <section class="theory-card" id="theory-card" aria-labelledby="theory-title" hidden>
+          <div class="theory-heading">
+            <h3 id="theory-title">Фрагмент конспекта</h3>
+            <span id="theory-page"></span>
+          </div>
+          <div id="theory-text" class="theory-content"></div>
+        </section>
+      </div>
+    </div>
+    <p id="message" class="notice" role="status" hidden></p>
+  </main>
+</body>
+</html>
