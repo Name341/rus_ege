@@ -87,6 +87,7 @@
   const progress = readStorage(PROGRESS_KEY, {});
   const state = { topicId: "all", cards: [], index: 0, selected: null, checked: false, theoryVisible: false };
   let messageTimer;
+  let theoryRevision = 0;
 
   function allData() {
     const topics = new Map(base.topics.map(topic => [topic.id, topic]));
@@ -172,7 +173,8 @@
     if (restoreFocus) elements.topicList.querySelector(".topic-button.active")?.focus();
   }
 
-  function renderTheory(card, topic) {
+  function renderTheory(card, topic, scrollAfterImageLoad = false) {
+    const revision = ++theoryRevision;
     const fragments = card.theory || topic?.theory || [];
     const visible = fragments.length > 0 && state.theoryVisible;
     elements.theoryCard.hidden = !visible;
@@ -184,8 +186,14 @@
       if (fragment.text) elements.theoryText.append(el("p", "", fragment.text));
       if (fragment.image) {
         const image = el("img", "theory-image");
+        if (scrollAfterImageLoad) {
+          image.addEventListener("load", () => {
+            if (revision !== theoryRevision || !state.theoryVisible || cardList()[state.index] !== card) return;
+            document.getElementById("theory-title")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+          }, { once: true });
+        }
         image.src = fragment.image;
-        image.loading = "lazy";
+        image.loading = scrollAfterImageLoad ? "eager" : "lazy";
         image.alt = fragment.page ? `Фрагмент конспекта, страница ${fragment.page}` : "Фрагмент конспекта";
         elements.theoryText.append(image);
       }
@@ -353,6 +361,11 @@
         ? (card.note || "Отличная работа.")
         : `Правильный ответ: ${displayAnswer(card)}.${explanation}`;
       feedback.append(document.createTextNode(feedbackText));
+      if (!correct && !(card.theory || topic?.theory || []).length) {
+        const unavailable = el("p", "theory-unavailable", "Для этого задания фрагмент конспекта пока не прикреплён.");
+        unavailable.style.marginTop = "8px";
+        feedback.append(unavailable);
+      }
       elements.exercise.append(feedback);
     }
     const actions = el("div", "action-row");
@@ -383,7 +396,10 @@
         state.theoryVisible = !state.theoryVisible;
         theoryButton.textContent = state.theoryVisible ? "Скрыть конспект" : "Показать конспект";
         theoryButton.setAttribute("aria-expanded", String(state.theoryVisible));
-        renderTheory(card, topic);
+        renderTheory(card, topic, state.theoryVisible);
+        if (state.theoryVisible) {
+          document.getElementById("theory-title")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+        }
       });
       actions.append(theoryButton);
     }
@@ -400,6 +416,9 @@
       if (!correct) state.theoryVisible = true;
       renderTopics();
       renderCard();
+      if (!correct && window.matchMedia?.("(max-width: 760px)").matches) {
+        elements.exercise.querySelector(".feedback")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      }
     }
   }
 
