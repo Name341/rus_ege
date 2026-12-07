@@ -85,7 +85,7 @@
   let imported = readStorage(IMPORT_KEY, { topics: [], cards: [] });
   try { validateData(imported); } catch { imported = { topics: [], cards: [] }; }
   const progress = readStorage(PROGRESS_KEY, {});
-  const state = { topicId: "all", index: 0, selected: null, checked: false, theoryVisible: false };
+  const state = { topicId: "all", cards: [], index: 0, selected: null, checked: false, theoryVisible: false };
   let messageTimer;
 
   function allData() {
@@ -96,9 +96,18 @@
     return { topics: [...topics.values()], cards: [...cards.values()] };
   }
 
-  function cardList() {
+  function shuffleCards() {
     const cards = allData().cards;
-    return state.topicId === "all" ? cards : cards.filter(card => card.topicId === state.topicId);
+    state.cards = state.topicId === "all" ? cards : cards.filter(card => card.topicId === state.topicId);
+    for (let i = state.cards.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [state.cards[i], state.cards[j]] = [state.cards[j], state.cards[i]];
+    }
+    state.index = 0;
+  }
+
+  function cardList() {
+    return state.cards;
   }
 
   function el(tag, className, value) {
@@ -157,7 +166,7 @@
 
   function selectTopic(topicId, restoreFocus = false) {
     state.topicId = topicId;
-    state.index = 0;
+    shuffleCards();
     resetCard();
     render();
     if (restoreFocus) elements.topicList.querySelector(".topic-button.active")?.focus();
@@ -417,7 +426,7 @@
       if (!saveStorage(IMPORT_KEY, next)) return;
       imported = next;
       state.topicId = "all";
-      state.index = 0;
+      shuffleCards();
       resetCard();
       render();
       showMessage(`Добавлен набор: ${incoming.cards.length} ${wordCount(incoming.cards.length)}.`);
@@ -428,5 +437,6 @@
     }
   });
 
+  shuffleCards();
   render();
 })();
