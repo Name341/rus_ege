@@ -3,6 +3,8 @@
 
   const PROGRESS_KEY = "russian-ege-trainer-progress-v1";
   const IMPORT_KEY = "russian-ege-trainer-import-v1";
+  const RETRY_KEY = "russian-ege-trainer-retries-v1";
+  const RETRY_GAP = 3;
   const vowels = /[аеёиоуыэюя]/iu;
   const elements = {
     topicList: document.getElementById("topic-list"),
@@ -85,7 +87,9 @@
   let imported = readStorage(IMPORT_KEY, { topics: [], cards: [] });
   try { validateData(imported); } catch { imported = { topics: [], cards: [] }; }
   const progress = readStorage(PROGRESS_KEY, {});
-  const state = { topicId: "all", cards: [], index: 0, selected: null, checked: false, theoryVisible: false };
+  const savedSessions = readStorage(RETRY_KEY, {});
+  const sessions = savedSessions && typeof savedSessions === "object" && !Array.isArray(savedSessions) ? savedSessions : {};
+  const state = { topicId: "all", cards: [], pool: [], repeats: [], index: 0, selected: null, checked: false, theoryVisible: false };
   let messageTimer;
   let theoryRevision = 0;
 
@@ -97,14 +101,82 @@
     return { topics: [...topics.values()], cards: [...cards.values()] };
   }
 
+  function shuffle(items) {
+    for (let i = items.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [items[i], items[j]] = [items[j], items[i]];
+    }
+    return items;
+  }
+
+  function saveSession() {
+    if (state.repeats.includes("pending")) {
+      sessions[state.topicId] = {
+        pool: state.pool.map(card => card.id),
+        cards: state.cards.map(card => card.id),
+        repeats: state.repeats,
+        index: state.index
+      };
+    } else {
+      delete sessions[state.topicId];
+    }
+    try { localStorage.setItem(RETRY_KEY, JSON.stringify(sessions)); } catch { /* Continue in this tab when storage is unavailable. */ }
+  }
+
   function shuffleCards() {
     const cards = allData().cards;
-    state.cards = state.topicId === "all" ? cards : cards.filter(card => card.topicId === state.topicId);
-    for (let i = state.cards.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [state.cards[i], state.cards[j]] = [state.cards[j], state.cards[i]];
+    const available = state.topicId === "all" ? cards : cards.filter(card => card.topicId === state.topicId);
+    const byId = new Map(available.map(card => [card.id, card]));
+    const saved = sessions[state.topicId];
+    if (saved && Array.isArray(saved.pool) && Array.isArray(saved.cards) && Array.isArray(saved.repeats) &&
+        saved.cards.length === saved.repeats.length && saved.cards.length &&
+        saved.cards.every(id => byId.has(id)) && saved.pool.every(id => byId.has(id)) &&
+        saved.repeats.every(value => value === null || value === "pending" || value === "done") &&
+        saved.repeats.includes("pending") && Number.isInteger(saved.index) && saved.index >= 0 && saved.index < saved.cards.length) {
+      const poolIds = [...new Set([...saved.pool, ...available.map(card => card.id)])];
+      state.pool = poolIds.map(id => byId.get(id));
+      state.cards = saved.cards.map(id => byId.get(id));
+      state.repeats = [...saved.repeats];
+      // Include newly imported cards without discarding already scheduled retries.
+      for (const card of available) {
+        if (!saved.pool.includes(card.id)) {
+          state.cards.push(card);
+          state.repeats.push(null);
+        }
+      }
+      state.index = saved.index;
+      return;
     }
+    delete sessions[state.topicId];
+    state.pool = shuffle([...available]);
+    state.cards = [...state.pool];
+    state.repeats = state.cards.map(() => null);
     state.index = 0;
+  }
+
+  function scheduleRetry(card) {
+    // Keep at most one outstanding retry even after moving backwards through the queue.
+    for (let i = state.cards.length - 1; i >= 0; i--) {
+      if (i === state.index) continue;
+      if (state.repeats[i] === "pending" && state.cards[i].id === card.id) {
+        state.cards.splice(i, 1);
+        state.repeats.splice(i, 1);
+        if (i < state.index) state.index--;
+      }
+    }
+    const others = state.pool.filter(item => item.id !== card.id);
+    const gap = Math.min(RETRY_GAP, others.length);
+    // At the end of the shuffled list, add other cards before inserting the retry.
+    while (state.cards.length < state.index + 1 + gap) {
+      const previous = state.cards[state.cards.length - 1];
+      const choices = others.filter(item => item.id !== previous?.id);
+      const candidates = choices.length ? choices : others;
+      state.cards.push(candidates[Math.floor(Math.random() * candidates.length)]);
+      state.repeats.push(null);
+    }
+    state.cards.splice(state.index + gap + 1, 0, card);
+    state.repeats.splice(state.index + gap + 1, 0, "pending");
+    saveSession();
   }
 
   function cardList() {
@@ -166,6 +238,7 @@
   }
 
   function selectTopic(topicId, restoreFocus = false) {
+    saveSession();
     state.topicId = topicId;
     shuffleCards();
     resetCard();
@@ -255,7 +328,17 @@
 
   function nextCard(direction) {
     const cards = cardList();
+    if (direction > 0 && state.repeats[state.index] === "pending" && !state.checked) {
+      state.repeats[state.index] = "done";
+      scheduleRetry(cards[state.index]);
+    }
     state.index = (state.index + direction + cards.length) % cards.length;
+    // Remove completed duplicate entries when starting another full pass.
+    if (direction > 0 && state.index === 0 && !state.repeats.includes("pending")) {
+      saveSession();
+      shuffleCards();
+    }
+    saveSession();
     resetCard();
     render();
   }
@@ -275,7 +358,8 @@
     const topic = allData().topics.find(item => item.id === card.topicId);
     elements.eyebrow.textContent = topic?.exam ? `ЗАДАНИЕ ${topic.exam} ЕГЭ` : "ПРАКТИКА";
     elements.title.textContent = topic?.title || "Практика";
-    elements.counter.textContent = `${state.index + 1} / ${cards.length}`;
+    const originalIndex = state.pool.findIndex(item => item.id === card.id) + 1;
+    elements.counter.textContent = `${state.repeats[state.index] ? "Повтор · " : ""}${originalIndex} / ${state.pool.length}`;
     const gaps = gapAnswers(card);
     const oldGapPrompt = /^Вставь пропущенные буквы и запиши (?:слово(?: с пропуском)?|сочетание) целиком\.$/u;
     const instruction = gaps.length && oldGapPrompt.test(card.prompt)
@@ -361,6 +445,14 @@
         ? (card.note || "Отличная работа.")
         : `Правильный ответ: ${displayAnswer(card)}.${explanation}`;
       feedback.append(document.createTextNode(feedbackText));
+      if (!correct) {
+        const retryMessage = state.pool.length === 1 ? "Повторим это задание ещё раз."
+          : state.pool.length === 2 ? "Повторим это задание после следующего вопроса."
+          : "Повторим это задание через несколько вопросов.";
+        const retryNotice = el("p", "retry-notice", retryMessage);
+        retryNotice.style.marginTop = "8px";
+        feedback.append(retryNotice);
+      }
       if (!correct && !(card.theory || topic?.theory || []).length) {
         const unavailable = el("p", "theory-unavailable", "Для этого задания фрагмент конспекта пока не прикреплён.");
         unavailable.style.marginTop = "8px";
@@ -409,6 +501,9 @@
 
     function submitAnswer() {
       const correct = checkAnswer(card, state.selected);
+      if (state.repeats[state.index] === "pending") state.repeats[state.index] = "done";
+      if (!correct) scheduleRetry(card);
+      else saveSession();
       const existing = progress[card.id] || { attempts: 0, correct: false };
       progress[card.id] = { attempts: existing.attempts + 1, correct: existing.correct || correct };
       saveStorage(PROGRESS_KEY, progress);
@@ -443,6 +538,7 @@
       if (!merged) throw new Error("Не удалось объединить набор.");
       const next = { topics: [...topics.values()], cards: [...cards.values()] };
       if (!saveStorage(IMPORT_KEY, next)) return;
+      saveSession();
       imported = next;
       state.topicId = "all";
       shuffleCards();
